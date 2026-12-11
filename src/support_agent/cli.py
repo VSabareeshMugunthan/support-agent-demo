@@ -13,11 +13,18 @@ async def main():
     session = str(uuid.uuid4())
     print(f"session {session} (ctrl+c to quit)")
     while True:
-        text = input("you> ").strip()
+        try:
+            text = input("you> ").strip()
+        except EOFError:  # ctrl+z / ctrl+d or piped input ran out
+            print()
+            return
         if text:
             out = await app.ainvoke({"session_id": session, "user_input": text})
             print("agent>", out["reply"])
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:  # ctrl+c
+        print()
