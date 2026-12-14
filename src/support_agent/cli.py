@@ -1,9 +1,25 @@
 """Chat in the terminal: python -m support_agent.cli"""
 import asyncio, os, uuid
 from dotenv import load_dotenv
+from pydantic_ai.exceptions import ModelHTTPError
 from .agent import build_agent
 from .graph import build_graph
 from .store import SupabaseStore
+
+RETRY_STATUSES = {429, 500, 503}
+RETRY_DELAYS = (2, 4)  # seconds between the 3 attempts
+
+
+async def get_reply(app, state):
+    """Run the graph, retrying temporary model errors. Returns None if the model stays unavailable."""
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            return (await app.ainvoke(state))["reply"]
+        except ModelHTTPError as e:
+            if delay is None or e.status_code not in RETRY_STATUSES:
+                print(f"[model unavailable ({e.status_code}), try again in a minute]")
+                return None
+        await asyncio.sleep(delay)
 
 
 async def main():
@@ -19,8 +35,9 @@ async def main():
             print()
             return
         if text:
-            out = await app.ainvoke({"session_id": session, "user_input": text})
-            print("agent>", out["reply"])
+            reply = await get_reply(app, {"session_id": session, "user_input": text})
+            if reply is not None:
+                print("agent>", reply)
 
 
 if __name__ == "__main__":
