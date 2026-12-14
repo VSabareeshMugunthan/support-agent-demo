@@ -35,6 +35,7 @@ From the repository root (Windows):
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1   # or .venv\Scripts\activate in cmd
 pip install -r requirements.txt
+pip install -e .
 ```
 
 (`requirements.txt` includes `pydantic-ai-slim[google]`, `langgraph`, `supabase`, `python-dotenv`, `pytest`, and `pytest-asyncio`.)
@@ -52,7 +53,7 @@ Copy-Item .env.example .env
 ```env
 SUPABASE_URL=https://YOUR-PROJECT.supabase.co
 SUPABASE_SECRET_KEY=your-secret-or-service-role-key
-MODEL=google-gla:gemini-3.5-flash-lite
+MODEL=google:gemini-3.5-flash-lite
 GOOGLE_API_KEY=your-google-api-key
 PYDANTIC_AI_NO_BANNER=1
 ```
@@ -65,7 +66,7 @@ PYDANTIC_AI_NO_BANNER=1
 
 ### Optional: Multi-agent worktree setup (`setup.ps1`)
 
-If you are initializing a fresh local copy with separate agent worktrees, [`setup.ps1`](setup.ps1) initializes `main`, creates worktrees (`..\sad-claude` on `claude/agent-core`, `..\sad-codex` on `codex/tests`, and `..\sad-antigravity` on `antigravity/schema-docs`), and copies `.env` into each worktree if present.
+If you are initializing a fresh local copy with separate agent worktrees, [`setup.ps1`](setup.ps1) initializes `main`, stages files (`git add .`) and makes the initial commit, creates worktrees (`..\sad-claude` on `claude/agent-core`, `..\sad-codex` on `codex/tests`, and `..\sad-antigravity` on `antigravity/schema-docs`), and copies `.env` into each worktree if present.
 
 ## Run
 

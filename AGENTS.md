@@ -22,6 +22,7 @@ Stay in your lane. Touching another lane's files = open a PR and say why.
 ```
 python -m venv .venv && .venv\Scripts\activate   # Windows
 pip install -r requirements.txt
+pip install -e .
 pytest -q
 python -m support_agent.cli
 ```
