@@ -24,3 +24,9 @@ async def test_graph_saves_memory_per_session():
 
 def test_lookup_missing_ticket():
     assert InMemoryStore().get_ticket(99) is None
+
+
+def test_load_messages_limit_zero_returns_nothing():
+    store = InMemoryStore()
+    store.save_message("s1", "user", "hello")
+    assert store.load_messages("s1", limit=0) == []

@@ -27,6 +27,7 @@ class SupabaseStore:
     def load_messages(self, session_id, limit=20):
         rows = (self.db.table("messages").select("role,content")
                 .eq("session_id", session_id).order("created_at", desc=True)
+                .order("id", desc=True)  # tie-break for equal timestamps
                 .limit(limit).execute().data)
         return list(reversed(rows))
 
@@ -51,6 +52,8 @@ class InMemoryStore:
         return t
 
     def load_messages(self, session_id, limit=20):
+        if limit <= 0:  # [-0:] would return everything
+            return []
         return [m for m in self.messages if m["session_id"] == session_id][-limit:]
 
     def save_message(self, session_id, role, content):
