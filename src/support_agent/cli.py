@@ -11,7 +11,7 @@ RETRY_DELAYS = (2, 4)  # seconds between the 3 attempts
 
 
 async def get_reply(app, state):
-    """Run the graph, retrying temporary model errors. Returns None if the model stays unavailable."""
+    """Run the graph, retrying temporary model errors. Prints a message and returns None on failure."""
     for delay in (*RETRY_DELAYS, None):
         try:
             return (await app.ainvoke(state))["reply"]
@@ -19,6 +19,9 @@ async def get_reply(app, state):
             if delay is None or e.status_code not in RETRY_STATUSES:
                 print(f"[model unavailable ({e.status_code}), try again in a minute]")
                 return None
+        except Exception as e:  # timeouts, connection errors etc.: report, don't retry
+            print(f"[agent error: {type(e).__name__}, try again]")
+            return None
         await asyncio.sleep(delay)
 
 
