@@ -104,4 +104,4 @@ Tests run completely offline without Supabase, `.env`, or an LLM API key:
 
 ## License
 
-To be decided by the owner.
+MIT — see [LICENSE](LICENSE).
