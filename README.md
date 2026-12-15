@@ -6,14 +6,14 @@ Each CLI turn runs a three-step LangGraph flow (`load_memory` -> `run_agent` -> 
 
 ## Architecture
 
-- **`src/support_agent/cli.py`**: Interactive terminal loop (`python -m support_agent.cli`). Generates a UUID `session_id` per run, loads `.env`, retries temporary HTTP model errors (`429`, `500`, `503`, up to 3 attempts with `2s` / `4s` delays), reports other errors without retrying, and exits cleanly on `Ctrl+C` or `EOF`.
+- **`src/support_agent/cli.py`**: Interactive terminal loop (`python -m support_agent.cli`). Validates configuration at startup (`load_config()`) and exits on missing/invalid settings listing every problem by variable name only. Generates a UUID `session_id` per run, loads `.env`, retries temporary HTTP model errors (`429`, `500`, `503`, up to 3 attempts with `2s` / `4s` delays) only when no write was attempted that turn, prints `"[the request may have partly completed; check before trying again]"` if an error occurs after a write attempt, reports other errors without retrying, and exits cleanly on `Ctrl+C` or `EOF`.
 - **`src/support_agent/graph.py`**: Compiled LangGraph `StateGraph` (`load_memory` -> `run_agent` -> `save_memory`).
 - **`src/support_agent/agent.py`**: PydanticAI `Agent` with `Store` injected via dependencies and two tools:
   - `lookup_ticket(ticket_id: int)` — fetches a ticket by numeric ID.
   - `create_ticket(customer_email: str, subject: str)` — creates an `open` ticket.
-- **`src/support_agent/store.py`**: `Store` protocol with `SupabaseStore` for runtime persistence (loading up to 20 recent messages per session ordered by `created_at` and `id`) and `InMemoryStore` for offline tests.
+- **`src/support_agent/store.py`**: `Store` protocol with `SupabaseStore` for runtime persistence (loading up to 20 recent messages per session ordered by `created_at` and `id`), `WriteTracker` (wraps a `Store` and marks `write_attempted` before delegating `create_ticket` and `save_message`), and `InMemoryStore` for offline tests.
 - **`supabase/schema.sql`**: SQL schema for `tickets` and `messages`, `messages_session_idx`, row-level security (RLS) enabled on both tables, and a seed ticket row.
-- **`tests/`**: Offline unit tests (`tests/test_agent.py`, `tests/test_cli.py`) using PydanticAI's `TestModel`, `InMemoryStore`, and mocked async graph invocations.
+- **`tests/`**: Offline unit tests (`tests/test_agent.py`, `tests/test_cli.py`) using `FunctionModel`-scripted runs of the real graph alongside `TestModel`, `InMemoryStore`, `FailingStore`, and `AsyncMock` mocks.
 
 ## Prerequisites
 
@@ -36,6 +36,15 @@ Each CLI turn runs a three-step LangGraph flow (`load_memory` -> `run_agent` -> 
 
    `pip install -e .` is required so the `support_agent` package in `src/` is importable. `requirements.txt` includes `pydantic-ai-slim[google]`, `langgraph`, `supabase`, `python-dotenv`, `pytest`, and `pytest-asyncio`.
 
+   If PowerShell blocks `Activate.ps1`, run commands directly through the venv Python instead:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   .\.venv\Scripts\python.exe -m pip install -e .
+   ```
+
+   (Similarly, run `.\.venv\Scripts\python.exe -m pytest -q` and `.\.venv\Scripts\python.exe -m support_agent.cli` without activating.)
+
 2. **Configure `.env`** (without overwriting an existing `.env`; `.env` is gitignored — never commit secrets):
 
    ```powershell
@@ -52,11 +61,13 @@ Each CLI turn runs a three-step LangGraph flow (`load_memory` -> `run_agent` -> 
    PYDANTIC_AI_NO_BANNER=1
    ```
 
-   - `SUPABASE_URL`: Your Supabase project URL.
-   - `SUPABASE_SECRET_KEY`: Server-side only; never use in a frontend or commit to git.
-   - `MODEL`: `google:gemini-3.5-flash-lite` (uses `pydantic-ai-slim[google]`).
-   - `GOOGLE_API_KEY`: Your Google AI / Gemini API key.
+   - `SUPABASE_URL`: Your Supabase project URL (required).
+   - `SUPABASE_SECRET_KEY`: Server-side only (required); never use in a frontend or commit to git.
+   - `MODEL`: Required; only the `google:` provider with a non-empty model name is accepted (e.g., `google:gemini-3.5-flash-lite`, using `pydantic-ai-slim[google]`). `google-gla:`, `openai:`, and empty model names like `google:` are rejected.
+   - `GOOGLE_API_KEY`: Your Google AI / Gemini API key (`GEMINI_API_KEY` is also accepted instead of `GOOGLE_API_KEY`).
    - `PYDANTIC_AI_NO_BANNER=1` (optional): Hides the PydanticAI startup banner in the terminal.
+
+   If any required variable is missing or blank, or `MODEL` is invalid, the CLI exits at startup listing every problem by variable name only, never printing credential values.
 
 3. **Create the Supabase schema (run once)**:
 
@@ -100,7 +111,11 @@ Tests run completely offline without Supabase, `.env`, or an LLM API key:
 - Database role grants are not hardened in `schema.sql`; demo scope only, not production-ready.
 - No Stripe or Slack integration.
 - Memory is per session, single-process CLI only.
-- A retry after a model error re-runs the turn and can create a duplicate ticket.
+- After a possible write (a ticket or message write was attempted), the CLI does not retry automatically; it prints `"[the request may have partly completed; check before trying again]"`.
+- This is not exactly-once: there is no idempotency key, so retrying by hand can still create a duplicate ticket or duplicate messages.
+- Write tracking is per process and assumes one turn at a time.
+- No test covers `main()`'s wiring (passing the shared `WriteTracker` to the graph and `get_reply`).
+- Tests are offline only (no live Supabase or Gemini calls).
 
 ## License
 
