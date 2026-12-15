@@ -1,6 +1,8 @@
 from unittest.mock import Mock
 
 import pytest
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.models.function import FunctionModel
 
 from support_agent.agent import build_agent
 from support_agent.store import InMemoryStore, SupabaseStore
@@ -84,16 +86,30 @@ def test_supabase_messages_are_oldest_first_limited_and_ordered(fake_supabase):
         {"role": "user", "content": "old"},
         {"role": "assistant", "content": "new"},
     ]
-    assert ("order", "created_at", True) in messages.calls
-    assert ("order", "id", True) in messages.calls
-    assert messages.calls[-1] == ("limit", 2)
+    assert messages.calls == [
+        ("select", "role,content"),
+        ("eq", "session_id", "s1"),
+        ("order", "created_at", True),
+        ("order", "id", True),
+        ("limit", 2),
+    ]
 
 
-def test_lookup_ticket_tool_returns_error_for_missing_id():
-    agent = build_agent("test")
-    tool = agent._function_toolset.tools["lookup_ticket"]
-    result = tool.function(Mock(deps=InMemoryStore()), 404)
-    assert result == {"error": "ticket 404 not found"}
+async def test_lookup_ticket_tool_returns_error_for_missing_id():
+    def request_lookup(messages, info):
+        if len(messages) == 1:
+            return ModelResponse(parts=[ToolCallPart("lookup_ticket", {"ticket_id": 404})])
+        return ModelResponse(parts=[TextPart("Done")])
+
+    agent = build_agent(FunctionModel(request_lookup))
+    result = await agent.run("Look up ticket 404", deps=InMemoryStore())
+    returns = [
+        (part.tool_name, part.content)
+        for message in result.new_messages()
+        for part in message.parts
+        if isinstance(part, ToolReturnPart)
+    ]
+    assert returns == [("lookup_ticket", {"error": "ticket 404 not found"})]
 
 
 @pytest.mark.parametrize("limit", [0, -1])
