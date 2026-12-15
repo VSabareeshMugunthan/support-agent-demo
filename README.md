@@ -13,7 +13,7 @@ Each CLI turn runs a three-step LangGraph flow (`load_memory` -> `run_agent` -> 
   - `create_ticket(customer_email: str, subject: str)` — creates an `open` ticket.
 - **`src/support_agent/store.py`**: `Store` protocol with `SupabaseStore` for runtime persistence (loading up to 20 recent messages per session ordered by `created_at` and `id`), `WriteTracker` (wraps a `Store` and marks `write_attempted` before delegating `create_ticket` and `save_message`), and `InMemoryStore` for offline tests.
 - **`supabase/schema.sql`**: SQL schema for `tickets` and `messages`, `messages_session_idx`, row-level security (RLS) enabled on both tables, and a seed ticket row.
-- **`tests/`**: Offline unit tests (`tests/test_agent.py`, `tests/test_cli.py`) using `FunctionModel`-scripted runs of the real graph alongside `TestModel`, `InMemoryStore`, `FailingStore`, and `AsyncMock` mocks.
+- **`tests/`**: Offline unit tests (`tests/test_agent.py`, `tests/test_cli.py`, `tests/test_store.py`) using `FunctionModel`-scripted runs of the real graph alongside `TestModel`, `InMemoryStore`, `FailingStore`, fake Supabase query mocks, and `AsyncMock`.
 
 ## Prerequisites
 
@@ -116,6 +116,7 @@ Tests run completely offline without Supabase, `.env`, or an LLM API key:
 - Write tracking is per process and assumes one turn at a time.
 - No test covers `main()`'s wiring (passing the shared `WriteTracker` to the graph and `get_reply`).
 - Tests are offline only (no live Supabase or Gemini calls).
+- `pip-audit` (15 Dec 2026) reports 4 advisories (`PYSEC-2026-4403` to `4406`) in `orjson` 3.13.0, a transitive dependency via LangGraph; no fixed release was available at the time. Demo scope; re-check before any production use.
 
 ## License
 
