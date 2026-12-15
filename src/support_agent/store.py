@@ -37,6 +37,34 @@ class SupabaseStore:
         ).execute()
 
 
+class WriteTracker:
+    """Wraps a Store and records whether a persistent write was attempted.
+
+    The flag is set *before* delegating, so a write that raises or times out still
+    counts: it may have committed on the server even though no result came back.
+    Only the four Store methods exist here on purpose: a new Store method fails
+    loudly (AttributeError) until it is added and classified as a read or a write.
+    """
+
+    def __init__(self, store: Store):
+        self._store = store
+        self.write_attempted = False
+
+    def get_ticket(self, ticket_id):
+        return self._store.get_ticket(ticket_id)
+
+    def load_messages(self, session_id, limit=20):
+        return self._store.load_messages(session_id, limit)
+
+    def create_ticket(self, customer_email, subject):
+        self.write_attempted = True
+        return self._store.create_ticket(customer_email, subject)
+
+    def save_message(self, session_id, role, content):
+        self.write_attempted = True
+        return self._store.save_message(session_id, role, content)
+
+
 class InMemoryStore:
     def __init__(self):
         self.tickets: dict[int, dict] = {}
