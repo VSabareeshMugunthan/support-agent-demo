@@ -6,7 +6,7 @@ Each CLI turn runs a three-step LangGraph flow (`load_memory` -> `run_agent` -> 
 
 ## Architecture
 
-- **`src/support_agent/cli.py`**: Interactive terminal loop (`python -m support_agent.cli`). Validates configuration at startup (`load_config()`) and exits on missing/invalid settings listing every problem by variable name only. Generates a UUID `session_id` per run, loads `.env`, retries temporary HTTP model errors (`429`, `500`, `503`, up to 3 attempts with `2s` / `4s` delays) only when no write was attempted that turn, prints `"[the request may have partly completed; check before trying again]"` if an error occurs after a write attempt, reports other errors without retrying, and exits cleanly on `Ctrl+C` or `EOF`.
+- **`src/support_agent/cli.py`**: Interactive terminal loop (`python -m support_agent.cli`). Loads `.env`, then validates configuration at startup (`load_config()`) and exits on missing/invalid settings listing every problem by variable name only. Generates a UUID `session_id` per run, retries temporary HTTP model errors (`429`, `500`, `503`, up to 3 attempts with `2s` / `4s` delays) only when no write was attempted that turn, prints `[the request may have partly completed; check before trying again]` if an error occurs after a write attempt, reports other errors without retrying, and exits cleanly on `Ctrl+C` or `EOF`.
 - **`src/support_agent/graph.py`**: Compiled LangGraph `StateGraph` (`load_memory` -> `run_agent` -> `save_memory`).
 - **`src/support_agent/agent.py`**: PydanticAI `Agent` with `Store` injected via dependencies and two tools:
   - `lookup_ticket(ticket_id: int)` — fetches a ticket by numeric ID.
@@ -64,7 +64,7 @@ Each CLI turn runs a three-step LangGraph flow (`load_memory` -> `run_agent` -> 
    - `SUPABASE_URL`: Your Supabase project URL (required).
    - `SUPABASE_SECRET_KEY`: Server-side only (required); never use in a frontend or commit to git.
    - `MODEL`: Required; only the `google:` provider with a non-empty model name is accepted (e.g., `google:gemini-3.5-flash-lite`, using `pydantic-ai-slim[google]`). `google-gla:`, `openai:`, and empty model names like `google:` are rejected.
-   - `GOOGLE_API_KEY`: Your Google AI / Gemini API key (`GEMINI_API_KEY` is also accepted instead of `GOOGLE_API_KEY`).
+   - `GOOGLE_API_KEY`: Your Google AI / Gemini API key (required; `GEMINI_API_KEY` also accepted).
    - `PYDANTIC_AI_NO_BANNER=1` (optional): Hides the PydanticAI startup banner in the terminal.
 
    If any required variable is missing or blank, or `MODEL` is invalid, the CLI exits at startup listing every problem by variable name only, never printing credential values.
@@ -111,7 +111,7 @@ Tests run completely offline without Supabase, `.env`, or an LLM API key:
 - Database role grants are not hardened in `schema.sql`; demo scope only, not production-ready.
 - No Stripe or Slack integration.
 - Memory is per session, single-process CLI only.
-- After a possible write (a ticket or message write was attempted), the CLI does not retry automatically; it prints `"[the request may have partly completed; check before trying again]"`.
+- After a possible write (a ticket or message write was attempted), the CLI does not retry automatically; it prints `[the request may have partly completed; check before trying again]`.
 - This is not exactly-once: there is no idempotency key, so retrying by hand can still create a duplicate ticket or duplicate messages.
 - Write tracking is per process and assumes one turn at a time.
 - No test covers `main()`'s wiring (passing the shared `WriteTracker` to the graph and `get_reply`).
