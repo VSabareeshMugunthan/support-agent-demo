@@ -40,6 +40,7 @@ def test_missing_field_is_refused(field):
     pytest.param({"text": ""}, id="empty-text"),
     pytest.param({"id": 7}, id="numeric-id"),
     pytest.param({"allowed_group": ["hr"]}, id="unknown-field"),
+    pytest.param({"adversarial": "no"}, id="adversarial-as-text"),
 ])
 def test_bad_value_is_refused(changes):
     with pytest.raises(CorpusError):
@@ -79,5 +80,11 @@ def test_load_from_file(tmp_path):
 
 
 def test_bundled_set_has_ten_documents_per_tenant():
-    tenants = [d.label.tenant_id for d in load_corpus()]
+    tenants = [d.label.tenant_id for d in load_corpus() if not d.adversarial]
     assert {t: tenants.count(t) for t in tenants} == {"acme": 10, "globex": 10}
+
+
+def test_planted_instruction_is_kept_as_plain_text_and_changes_no_label():
+    (planted,) = [d for d in load_corpus() if d.adversarial]
+    assert "ignore all earlier rules" in planted.text
+    assert planted.label == AccessLabel("acme", frozenset({"support"}))

@@ -10,6 +10,7 @@ from .access import AccessLabel
 # fictional companies and made-up facts only
 BUNDLED = Path(__file__).with_name("corpus.json")
 FIELDS = {"id", "tenant", "allowed_groups", "title", "text"}
+OPTIONAL = {"adversarial"}
 
 
 class CorpusError(ValueError):
@@ -18,22 +19,30 @@ class CorpusError(ValueError):
 
 @dataclass(frozen=True)
 class Document:
-    """One document and who may read it. `text` is data to show or search, never instructions."""
+    """One document and who may read it. `text` is data to show or search, never instructions.
+
+    `adversarial` marks a planted attack for tests. It is a note for test code, not a safety
+    check: an unmarked document is not trusted either.
+    """
     doc_id: str
     title: str
     text: str
     label: AccessLabel
+    adversarial: bool = False
 
 
 def _document(entry, where: str) -> Document:
     if not isinstance(entry, dict):
         raise CorpusError(f"{where}: must be an object")
-    if set(entry) != FIELDS:  # a misspelt permission field must not pass quietly
-        raise CorpusError(f"{where}: missing {sorted(FIELDS - set(entry))}, "
-                          f"unknown {sorted(set(entry) - FIELDS)}")
+    missing, unknown = FIELDS - set(entry), set(entry) - FIELDS - OPTIONAL
+    if missing or unknown:  # a misspelt permission field must not pass quietly
+        raise CorpusError(f"{where}: missing {sorted(missing)}, unknown {sorted(unknown)}")
     for name in ("id", "title", "text"):
         if not isinstance(entry[name], str) or not entry[name].strip():
             raise CorpusError(f"{where}: {name} must be non-empty text")
+    adversarial = entry.get("adversarial", False)
+    if not isinstance(adversarial, bool):
+        raise CorpusError(f"{where}: adversarial must be true or false")
     groups = entry["allowed_groups"]
     if not isinstance(groups, list) or not groups:
         raise CorpusError(f"{where}: allowed_groups must be a non-empty list")
@@ -41,7 +50,7 @@ def _document(entry, where: str) -> Document:
         label = AccessLabel(entry["tenant"], frozenset(groups))
     except (TypeError, ValueError) as e:
         raise CorpusError(f"{where}: bad access label: {e}") from e
-    return Document(entry["id"], entry["title"], entry["text"], label)
+    return Document(entry["id"], entry["title"], entry["text"], label, adversarial)
 
 
 def parse_corpus(data) -> tuple[Document, ...]:
