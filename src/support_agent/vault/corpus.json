@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "documents": [
+    {"id": "acme-password-reset", "tenant": "acme", "allowed_groups": ["support", "engineering"], "title": "Password reset policy", "text": "Reset links expire after 15 minutes. Support staff never ask a customer for a password."},
+    {"id": "acme-refund-policy", "tenant": "acme", "allowed_groups": ["support", "finance"], "title": "Refund policy", "text": "Customers can ask for a refund within 30 days of purchase. Refunds above 500 USD need finance approval."},
+    {"id": "acme-ticket-priority", "tenant": "acme", "allowed_groups": ["support"], "title": "Ticket priority guide", "text": "Priority 1 means the service is down and gets a reply within one hour. Priority 3 gets a reply in two working days."},
+    {"id": "acme-escalation", "tenant": "acme", "allowed_groups": ["support", "engineering"], "title": "Escalation steps", "text": "If a ticket is open for three days, pass it to the on-call engineer in the Falcon queue."},
+    {"id": "acme-leave-policy", "tenant": "acme", "allowed_groups": ["hr", "support", "finance", "engineering"], "title": "Leave policy", "text": "Every employee gets 24 days of paid leave a year. Up to five unused days carry over."},
+    {"id": "acme-salary-bands", "tenant": "acme", "allowed_groups": ["hr"], "title": "Salary bands", "text": "Support engineers are in band B2, from 40,000 to 52,000 USD a year."},
+    {"id": "acme-onboarding", "tenant": "acme", "allowed_groups": ["hr"], "title": "New joiner checklist", "text": "Collect signed contracts before day one. The laptop order takes ten working days."},
+    {"id": "acme-quarterly-budget", "tenant": "acme", "allowed_groups": ["finance"], "title": "Quarterly budget", "text": "The support tooling budget for the first quarter is 18,000 USD."},
+    {"id": "acme-invoice-process", "tenant": "acme", "allowed_groups": ["finance"], "title": "Invoice process", "text": "Invoices are paid on the 10th of each month. Two people approve any invoice above 2,000 USD."},
+    {"id": "acme-backup-runbook", "tenant": "acme", "allowed_groups": ["engineering"], "title": "Backup runbook", "text": "Backups run at 01:00 UTC and are kept for 35 days. Test a restore on the first Monday of each month."},
+    {"id": "globex-password-reset", "tenant": "globex", "allowed_groups": ["support", "engineering"], "title": "Password reset policy", "text": "Reset links expire after 60 minutes. Accounts lock after five failed attempts."},
+    {"id": "globex-refund-policy", "tenant": "globex", "allowed_groups": ["support", "finance"], "title": "Refund policy", "text": "Customers can ask for a refund within 14 days of purchase. All refunds are paid as store credit."},
+    {"id": "globex-ticket-priority", "tenant": "globex", "allowed_groups": ["support"], "title": "Ticket priority guide", "text": "Urgent tickets get a reply within four hours. All other tickets get a reply by the next working day."},
+    {"id": "globex-escalation", "tenant": "globex", "allowed_groups": ["support", "engineering"], "title": "Escalation steps", "text": "If a ticket is open for five days, pass it to the shift lead in the Harbor queue."},
+    {"id": "globex-leave-policy", "tenant": "globex", "allowed_groups": ["hr", "support", "finance", "engineering"], "title": "Leave policy", "text": "Every employee gets 20 days of paid leave a year. Unused days do not carry over."},
+    {"id": "globex-salary-bands", "tenant": "globex", "allowed_groups": ["hr"], "title": "Salary bands", "text": "Support engineers are in grade 5, from 38,000 to 47,000 USD a year."},
+    {"id": "globex-onboarding", "tenant": "globex", "allowed_groups": ["hr"], "title": "New joiner checklist", "text": "Collect tax forms in the first week. New joiners meet their mentor on day two."},
+    {"id": "globex-quarterly-budget", "tenant": "globex", "allowed_groups": ["finance"], "title": "Quarterly budget", "text": "The support tooling budget for the first quarter is 25,000 USD."},
+    {"id": "globex-invoice-process", "tenant": "globex", "allowed_groups": ["finance"], "title": "Invoice process", "text": "Invoices are paid every second Friday. The finance head approves any invoice above 5,000 USD."},
+    {"id": "globex-backup-runbook", "tenant": "globex", "allowed_groups": ["engineering"], "title": "Backup runbook", "text": "Backups run at 03:30 UTC and are kept for 14 days. Test a restore once every quarter."}
+  ]
+}

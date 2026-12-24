@@ -7,6 +7,8 @@ from pathlib import Path
 
 from .access import AccessLabel
 
+# fictional companies and made-up facts only
+BUNDLED = Path(__file__).with_name("corpus.json")
 FIELDS = {"id", "tenant", "allowed_groups", "title", "text"}
 
 
@@ -58,8 +60,8 @@ def parse_corpus(data) -> tuple[Document, ...]:
     return docs
 
 
-def load_corpus(path: str | Path) -> tuple[Document, ...]:
-    """Read and check a document set from a JSON file."""
+def load_corpus(path: str | Path = BUNDLED) -> tuple[Document, ...]:
+    """Read and check a document set from a JSON file (the bundled synthetic set by default)."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except ValueError as e:  # bad JSON or bad UTF-8

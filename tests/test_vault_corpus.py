@@ -76,3 +76,8 @@ def test_load_from_file(tmp_path):
     path.write_text("{not json", encoding="utf-8")
     with pytest.raises(CorpusError):
         load_corpus(path)
+
+
+def test_bundled_set_has_ten_documents_per_tenant():
+    tenants = [d.label.tenant_id for d in load_corpus()]
+    assert {t: tenants.count(t) for t in tenants} == {"acme": 10, "globex": 10}
