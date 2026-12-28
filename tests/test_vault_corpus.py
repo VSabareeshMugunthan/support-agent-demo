@@ -101,3 +101,14 @@ def test_repeated_permission_field_is_refused(tmp_path, fields):
         encoding="utf-8")
     with pytest.raises(CorpusError, match="repeats a field name"):
         load_corpus(path)
+
+
+@pytest.mark.parametrize("text", [
+    '{"version": 1, "documents": [], "documents": [%s]}',
+    '{"version": 1, "documents": [%s], "extra": {"a": 1, "a": 2}}',
+])
+def test_repeated_field_is_refused_at_every_level(tmp_path, text):
+    path = tmp_path / "corpus.json"
+    path.write_text(text % json.dumps(entry()), encoding="utf-8")
+    with pytest.raises(CorpusError, match="repeats a field name"):
+        load_corpus(path)
