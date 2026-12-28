@@ -88,3 +88,16 @@ def test_planted_instruction_is_kept_as_plain_text_and_changes_no_label():
     (planted,) = [d for d in load_corpus() if d.adversarial]
     assert "ignore all earlier rules" in planted.text
     assert planted.label == AccessLabel("acme", frozenset({"support"}))
+
+
+@pytest.mark.parametrize("fields", [
+    '"tenant": "acme", "allowed_groups": ["hr"], "allowed_groups": ["support"]',
+    '"tenant": "globex", "tenant": "acme", "allowed_groups": ["support"]',
+])
+def test_repeated_permission_field_is_refused(tmp_path, fields):
+    path = tmp_path / "corpus.json"
+    path.write_text(
+        '{"version": 1, "documents": [{"id": "a", %s, "title": "t", "text": "x"}]}' % fields,
+        encoding="utf-8")
+    with pytest.raises(CorpusError, match="repeats a field name"):
+        load_corpus(path)

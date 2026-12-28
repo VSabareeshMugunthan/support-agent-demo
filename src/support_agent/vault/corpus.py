@@ -69,10 +69,21 @@ def parse_corpus(data) -> tuple[Document, ...]:
     return docs
 
 
+def _no_repeats(pairs):
+    """json keeps the last of two equal names, so a repeated allowed_groups could widen access."""
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise CorpusError("corpus: an object repeats a field name")
+    return obj
+
+
 def load_corpus(path: str | Path = BUNDLED) -> tuple[Document, ...]:
     """Read and check a document set from a JSON file (the bundled synthetic set by default)."""
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        text = Path(path).read_text(encoding="utf-8")
+        data = json.loads(text, object_pairs_hook=_no_repeats)
+    except CorpusError:
+        raise
     except ValueError as e:  # bad JSON or bad UTF-8
         raise CorpusError("corpus: file is not valid UTF-8 JSON") from e
     return parse_corpus(data)
