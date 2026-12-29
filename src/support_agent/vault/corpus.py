@@ -36,7 +36,8 @@ def _document(entry, where: str) -> Document:
         raise CorpusError(f"{where}: must be an object")
     missing, unknown = FIELDS - set(entry), set(entry) - FIELDS - OPTIONAL
     if missing or unknown:  # a misspelt permission field must not pass quietly
-        raise CorpusError(f"{where}: missing {sorted(missing)}, unknown {sorted(unknown)}")
+        # count unknown names instead of showing them: a misplaced quote can put text in a name
+        raise CorpusError(f"{where}: missing {sorted(missing)}, {len(unknown)} unknown field(s)")
     for name in ("id", "title", "text"):
         if not isinstance(entry[name], str) or not entry[name].strip():
             raise CorpusError(f"{where}: {name} must be non-empty text")

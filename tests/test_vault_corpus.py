@@ -78,6 +78,12 @@ def test_error_does_not_repeat_document_text():
     assert "salary" not in str(e.value)
 
 
+def test_error_does_not_repeat_an_unknown_field_name():
+    with pytest.raises(CorpusError) as e:
+        parse_corpus(corpus(entry(**{"private salary text": "x"})))
+    assert "1 unknown field" in str(e.value) and "salary" not in str(e.value)
+
+
 def test_load_from_file(tmp_path):
     path = tmp_path / "docs.json"
     path.write_text(json.dumps(corpus(entry())), encoding="utf-8")

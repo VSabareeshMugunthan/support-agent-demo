@@ -14,6 +14,8 @@ DIMENSIONS = 768  # must match vault_rag.chunks.embedding
 # at a live project. The password is the public default of every local Supabase, not a secret.
 LOCAL_DB = {"host": "127.0.0.1", "hostaddr": "127.0.0.1", "port": 54322,
             "dbname": "postgres", "user": "postgres", "password": "postgres"}
+# Also fixed: the Google library lets environment variables send the key and documents elsewhere.
+GEMINI_URL = "https://generativelanguage.googleapis.com/"
 
 
 class EmbeddingError(ValueError):
@@ -22,6 +24,8 @@ class EmbeddingError(ValueError):
 
 def check_vectors(vectors, expected: int) -> list[list[float]]:
     """Return the vectors, or refuse them all if one is missing or unusable."""
+    if expected < 1:  # replacing the set with nothing would delete every document
+        raise EmbeddingError("there are no documents to load")
     if len(vectors) != expected:
         raise EmbeddingError(f"expected {expected} vectors, got {len(vectors)}")
     for n, vector in enumerate(vectors, 1):
@@ -73,22 +77,27 @@ def main() -> None:
     import psycopg
     from google import genai
 
+    # Below, print only the error's name: its text could hold request details or document text.
     try:
         docs = load_corpus()
-        client = genai.Client(api_key=key, http_options={"timeout": 60_000})
+        client = genai.Client(api_key=key, vertexai=False,
+                              http_options={"base_url": GEMINI_URL, "timeout": 60_000})
         vectors = embed_documents(client, docs)
-    except (CorpusError, EmbeddingError) as e:
+    except (CorpusError, EmbeddingError) as e:  # our own messages, which never quote a document
         sys.exit(f"{e}\nNothing was changed.")
-    except Exception as e:  # noqa: BLE001 - name the error only, its text could hold request details
-        code = getattr(e, "code", None)
-        sys.exit(f"Gemini request failed: {type(e).__name__} {code or ''}\nNothing was changed.")
+    except Exception as e:  # noqa: BLE001
+        code = getattr(e, "code", None) or ""
+        sys.exit(f"Gemini request failed: {type(e).__name__} {code}\nNothing was changed.")
     try:
-        with psycopg.connect(**LOCAL_DB, connect_timeout=10) as conn:
-            replace_documents(conn, docs, vectors)
-    except psycopg.OperationalError:
+        conn = psycopg.connect(**LOCAL_DB, connect_timeout=10)
+    except psycopg.Error:
         sys.exit("Local database not reachable: run npx supabase start\nNothing was changed.")
-    except psycopg.Error as e:
-        sys.exit(f"Database refused the load: {type(e).__name__}\nNothing was changed.")
+    try:
+        with conn:
+            replace_documents(conn, docs, vectors)
+    except psycopg.Error as e:  # a lost connection can hide whether the commit went through
+        sys.exit(f"The load did not finish: {type(e).__name__}\n"
+                 "The database holds the old set or the new one, never a mix. Run this again.")
     print(f"Loaded {len(docs)} documents into the local database.")
 
 
