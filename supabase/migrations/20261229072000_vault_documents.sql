@@ -6,21 +6,30 @@ create extension if not exists vector with schema extensions;
 
 create schema vault_rag;
 
+-- Names must be plain lowercase, so blanks, padding or capitals cannot make two groups
+-- that look the same. Stricter than the Python rule on purpose: bad names fail on insert.
+create function vault_rag.plain_names(names text[]) returns boolean
+language sql immutable
+set search_path = ''
+as $$
+  select not exists (
+    select 1 from unnest(names) as n where n is null or n !~ '^[a-z0-9][a-z0-9_-]*$'
+  );
+$$;
+
 -- One row is one verified identity. Deleting or editing it takes effect on the next query.
 create table vault_rag.members (
   user_id   uuid primary key references auth.users (id) on delete cascade,
-  tenant_id text not null check (tenant_id ~ '\S'),
-  groups    text[] not null default '{}'
-    check (array_position(groups, null) is null and array_position(groups, '') is null)
+  tenant_id text not null check (vault_rag.plain_names(array[tenant_id])),
+  groups    text[] not null default '{}' check (vault_rag.plain_names(groups))
 );
 
 -- The access label is stored here and nowhere else, so it cannot drift from its chunks.
 create table vault_rag.documents (
   doc_id         text primary key check (doc_id ~ '\S'),
-  tenant_id      text not null check (tenant_id ~ '\S'),
+  tenant_id      text not null check (vault_rag.plain_names(array[tenant_id])),
   allowed_groups text[] not null
-    check (cardinality(allowed_groups) > 0 and array_position(allowed_groups, null) is null
-           and array_position(allowed_groups, '') is null),
+    check (cardinality(allowed_groups) > 0 and vault_rag.plain_names(allowed_groups)),
   title          text not null check (title ~ '\S')
 );
 

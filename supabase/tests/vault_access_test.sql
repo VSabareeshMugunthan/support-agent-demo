@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(19);
+select plan(24);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-00000000000a'),  -- acme support
@@ -71,6 +71,25 @@ select is((select count(*)::int from vault_rag.chunks where doc_id = 't-acme-ref
 select is((select prosecdef from pg_proc where oid = 'public.search_documents(extensions.vector,int)'::regprocedure), false, 'search runs as the caller');
 
 select is(has_function_privilege('anon', 'public.search_documents(extensions.vector,int)', 'execute'), false, 'anonymous callers have no right to run search');
+
+select is(has_function_privilege('service_role', 'public.search_documents(extensions.vector,int)', 'execute'), false, 'the service role, which skips the access rules, cannot run search');
+select is(has_schema_privilege('anon', 'vault_rag', 'usage'), false, 'anonymous callers cannot enter the schema');
+
+-- blank, padded, tab, no-break space, capitals, null
+create function pg_temp.refused(template text) returns int language plpgsql as $$
+declare bad text; n int := 0;
+begin
+  foreach bad in array array['', ' ', ' support', 'support ', E'\t', U&'\00A0', 'Support', null] loop
+    begin
+      execute format(template, bad);
+    exception when check_violation or not_null_violation then n := n + 1;
+    end;
+  end loop;
+  return n;
+end $$;
+select is(pg_temp.refused($$update vault_rag.members set groups = array['hr', %L]$$), 8, 'every unclear group name is refused on a member');
+select is(pg_temp.refused($$update vault_rag.documents set allowed_groups = array['hr', %L]$$), 8, 'every unclear group name is refused on a document');
+select is(pg_temp.refused($$update vault_rag.members set tenant_id = %L$$) + pg_temp.refused($$update vault_rag.documents set tenant_id = %L$$), 16, 'every unclear tenant name is refused');
 
 select * from finish();
 rollback;
