@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set local search_path = public, extensions;
-select plan(24);
+select plan(27);
 
 insert into auth.users (id) values
   ('00000000-0000-0000-0000-00000000000a'),  -- acme support
@@ -90,6 +90,10 @@ end $$;
 select is(pg_temp.refused($$update vault_rag.members set groups = array['hr', %L]$$), 8, 'every unclear group name is refused on a member');
 select is(pg_temp.refused($$update vault_rag.documents set allowed_groups = array['hr', %L]$$), 8, 'every unclear group name is refused on a document');
 select is(pg_temp.refused($$update vault_rag.members set tenant_id = %L$$) + pg_temp.refused($$update vault_rag.documents set tenant_id = %L$$), 16, 'every unclear tenant name is refused');
+
+select throws_ok($$update vault_rag.members set groups = array[['support']]$$, '23514', null, 'a nested group list is refused on a member');
+select throws_ok($$update vault_rag.documents set allowed_groups = array[['support']]$$, '23514', null, 'a nested group list is refused on a document');
+select lives_ok($$update vault_rag.members set groups = '{}'$$, 'a member may still have no groups');
 
 select * from finish();
 rollback;

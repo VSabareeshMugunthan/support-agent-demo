@@ -7,12 +7,13 @@ create extension if not exists vector with schema extensions;
 create schema vault_rag;
 
 -- Names must be plain lowercase, so blanks, padding or capitals cannot make two groups
--- that look the same. Stricter than the Python rule on purpose: bad names fail on insert.
+-- that look the same. Nested lists are refused too, because Postgres would match inside them.
+-- Stricter than the Python rule on purpose: bad names fail on insert.
 create function vault_rag.plain_names(names text[]) returns boolean
 language sql immutable
 set search_path = ''
 as $$
-  select not exists (
+  select coalesce(array_ndims(names), 1) = 1 and not exists (
     select 1 from unnest(names) as n where n is null or n !~ '^[a-z0-9][a-z0-9_-]*$'
   );
 $$;
