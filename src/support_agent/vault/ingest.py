@@ -86,7 +86,9 @@ def main() -> None:
     except (CorpusError, EmbeddingError) as e:  # our own messages, which never quote a document
         sys.exit(f"{e}\nNothing was changed.")
     except Exception as e:  # noqa: BLE001
-        code = getattr(e, "code", None) or ""
+        code = getattr(e, "code", None)
+        if code not in range(100, 600):  # the reply sets this, so it could hold any text
+            code = ""
         sys.exit(f"Gemini request failed: {type(e).__name__} {code}\nNothing was changed.")
     try:
         conn = psycopg.connect(**LOCAL_DB, connect_timeout=10)

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import psycopg
 import pytest
+from google.genai.errors import APIError
 
 from support_agent.vault import ingest
 from support_agent.vault.corpus import load_corpus
@@ -194,6 +195,16 @@ def test_google_failure_hides_details_and_never_opens_the_database(command, monk
     message = failure(capsys)
     assert "RuntimeError" in message and "Nothing was changed" in message
     assert command.database is None
+
+
+@pytest.mark.parametrize("code, shown", [
+    (429, "429"), (SECRET, ""), ([SECRET], ""), ({"text": SECRET}, ""), (123456789, ""), (None, "")])
+def test_google_error_code_is_shown_only_if_it_is_an_http_status(
+        command, monkeypatch, capsys, code, shown):
+    def fail(**_):
+        raise APIError(0, {"error": {"code": code, "message": SECRET, "status": SECRET}})
+    monkeypatch.setattr(command.models, "embed_content", fail)
+    assert failure(capsys) == f"Gemini request failed: APIError {shown}\nNothing was changed."
 
 
 def test_unusable_vectors_never_open_the_database(command, capsys):
