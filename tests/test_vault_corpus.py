@@ -36,6 +36,8 @@ def test_missing_field_is_refused(field):
     pytest.param({"allowed_groups": []}, id="no-groups"),
     pytest.param({"allowed_groups": "support"}, id="groups-as-text"),
     pytest.param({"allowed_groups": [""]}, id="blank-group"),
+    pytest.param({"allowed_groups": ["support", " "]}, id="whitespace-group"),
+    pytest.param({"allowed_groups": ["support", 7]}, id="numeric-group"),
     pytest.param({"allowed_groups": [["support"]]}, id="nested-group"),
     pytest.param({"text": ""}, id="empty-text"),
     pytest.param({"id": 7}, id="numeric-id"),
@@ -50,6 +52,12 @@ def test_bad_value_is_refused(changes):
 def test_one_bad_entry_refuses_the_whole_set():
     with pytest.raises(CorpusError, match="document #2"):
         parse_corpus(corpus(entry(), entry(id="d2", tenant="")))
+
+
+@pytest.mark.parametrize("bad", [None, 7, "text", ["support"]])
+def test_entry_that_is_not_an_object_is_refused(bad):
+    with pytest.raises(CorpusError, match="document #2: must be an object"):
+        parse_corpus(corpus(entry(), bad))
 
 
 def test_duplicate_id_is_refused_even_across_tenants():
