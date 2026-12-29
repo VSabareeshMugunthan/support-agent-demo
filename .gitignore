@@ -69,6 +69,7 @@ backups/
 *.sql.*
 !/supabase/schema.sql
 !/supabase/migrations/*.sql
+!/supabase/tests/*.sql
 *.sqlite*
 *.db
 *.db-*
