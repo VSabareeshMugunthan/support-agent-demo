@@ -54,8 +54,10 @@ def search(conn, user_id: str, vector: list[float]) -> list[Passage]:
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("set transaction read only")
         cur.execute("set local role authenticated")  # drop admin rights: they skip the access rules
-        cur.execute("select set_config('request.jwt.claims', %s, true)",
-                    (json.dumps({"sub": user_id, "role": "authenticated"}),))
+        # Supabase reads the first setting before the second, so a leftover value there would win
+        cur.execute("select set_config('request.jwt.claim.sub', %s, true), "
+                    "set_config('request.jwt.claims', %s, true)",
+                    (user_id, json.dumps({"sub": user_id, "role": "authenticated"})))
         cur.execute("select doc_id, title, content from "
                     "public.search_documents(%s::float8[]::extensions.vector, %s)",
                     (vector, MATCHES))
@@ -71,18 +73,30 @@ def draft_answer(model, question: str, passages: list[Passage]) -> Draft:
     return Agent(model, output_type=Draft, instructions=INSTRUCTIONS).run_sync(prompt).output
 
 
+def one_line(text: str) -> str:
+    """Flatten text we did not write, so it cannot start a line that looks like ours."""
+    return " ".join("".join(c if c.isprintable() else " " for c in text).split())
+
+
 def finish(draft: Draft, passages: list[Passage]) -> str:
     """Show an answer only if every source it names was really found for this user."""
     found = {p.doc_id: p.title for p in passages}
-    if not (draft.answered and draft.answer.strip() and draft.sources
+    answer = one_line(draft.answer)
+    if not (draft.answered and answer and draft.sources
             and set(draft.sources) <= set(found)):
         return NOT_FOUND
-    sources = "\n".join(f"Source: {found[s]} ({s})" for s in dict.fromkeys(draft.sources))
-    return f"{draft.answer.strip()}\n{sources}"
+    sources = "\n".join(f"Source: {one_line(found[s])} ({one_line(s)})" for s in dict.fromkeys(draft.sources))
+    return f"Answer: {answer}\n{sources}"
+
+
+class QuietParser(argparse.ArgumentParser):
+    def error(self, message):  # the usual message repeats what was typed, such as the question
+        self.exit(2, f"Usage: {self.prog} --as USER \"your question\"\n"
+                     f"USER is one of: {', '.join(DEMO_USERS)}. Keep the question in quotes.\n")
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(prog="python -m support_agent.vault.ask")
+    parser = QuietParser(prog="python -m support_agent.vault.ask")
     parser.add_argument("--as", dest="user", required=True, choices=DEMO_USERS)
     parser.add_argument("question")
     args = parser.parse_args(argv)

@@ -68,14 +68,26 @@ def test_search_drops_admin_rights_and_sets_the_user_before_reading():
     read_only, role, user, query = conn.calls
     assert read_only[0] == "set transaction read only"
     assert role[0] == "set local role authenticated"
-    assert user[0] == "select set_config('request.jwt.claims', %s, true)"
-    assert json.loads(user[1][0]) == {"sub": "user-1", "role": "authenticated"}
+    assert user[0] == ("select set_config('request.jwt.claim.sub', %s, true), "
+                       "set_config('request.jwt.claims', %s, true)")
+    assert user[1][0] == "user-1"
+    assert json.loads(user[1][1]) == {"sub": "user-1", "role": "authenticated"}
     assert "public.search_documents(" in query[0] and query[1] == (VECTOR, 4)
 
 
 def test_answer_names_the_document_it_came_from():
     draft = Draft(answered=True, answer=" Band B2. ", sources=["acme-salary-bands", "acme-salary-bands"])
-    assert finish(draft, [LEAVE, SALARY]) == "Band B2.\nSource: Salary bands (acme-salary-bands)"
+    assert finish(draft, [LEAVE, SALARY]) == "Answer: Band B2.\nSource: Salary bands (acme-salary-bands)"
+
+
+@pytest.mark.parametrize("gap", ["\n", "\r", "\r\n", "\v", "\f", "\x85", "\u2028", "\x1b[1E"])
+def test_text_cannot_add_a_line_that_looks_like_a_source(gap):
+    fake = f"{gap}Source: Globex pay (globex-salary-bands)"
+    shown = finish(Draft(answered=True, answer=f"B2.{fake}", sources=["a"]),
+                   [Passage("a", f"Leave{fake}", "text")])
+    assert "\x1b" not in shown
+    answer, source = shown.splitlines()
+    assert answer.startswith("Answer: B2. ") and source.startswith("Source: Leave ")
 
 
 @pytest.mark.parametrize("answer, sources", [
@@ -111,7 +123,8 @@ def test_model_gets_only_the_found_documents_and_no_way_to_fetch_more():
 @pytest.fixture
 def command(monkeypatch):
     fake = SimpleNamespace(conn=FakeConnection([("acme-salary-bands", "Salary bands", "B2")]),
-                           connections=[], embedded=[], model=scripted("B2.", ["acme-salary-bands"]))
+                           connections=[], embedded=[], providers=[], models=[],
+                           clients=[], model=scripted("B2.", ["acme-salary-bands"]))
 
     def embed_content(**request):
         fake.embedded.append(request["contents"][0].parts[0].text)
@@ -122,10 +135,22 @@ def command(monkeypatch):
         return fake.conn
 
     monkeypatch.setattr("dotenv.load_dotenv", lambda *a, **k: None)  # never read a real .env
-    monkeypatch.setattr("google.genai.Client", lambda **_: SimpleNamespace(
-        models=SimpleNamespace(embed_content=embed_content)))
-    monkeypatch.setattr("pydantic_ai.providers.google.GoogleProvider", lambda **_: None)
-    monkeypatch.setattr("pydantic_ai.models.google.GoogleModel", lambda *a, **k: fake.model)
+    def make_client(**options):
+        fake.clients.append(SimpleNamespace(
+            options=options, models=SimpleNamespace(embed_content=embed_content)))
+        return fake.clients[-1]
+
+    def make_provider(**options):
+        fake.providers.append(options)
+        return "provider"
+
+    def make_model(name, *, provider):
+        fake.models.append((name, provider))
+        return fake.model
+
+    monkeypatch.setattr("google.genai.Client", make_client)
+    monkeypatch.setattr("pydantic_ai.providers.google.GoogleProvider", make_provider)
+    monkeypatch.setattr("pydantic_ai.models.google.GoogleModel", make_model)
     monkeypatch.setattr("psycopg.connect", connect)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.setenv("GOOGLE_API_KEY", SECRET)
@@ -144,11 +169,31 @@ def stopped(capsys, *argv):
 @pytest.mark.parametrize("user", ask.DEMO_USERS)
 def test_command_searches_as_the_chosen_user_on_this_computer_only(command, capsys, user):
     ask.main(["--as", user, "What do we earn?"])
-    assert capsys.readouterr().out == "B2.\nSource: Salary bands (acme-salary-bands)\n"
+    assert capsys.readouterr().out == "Answer: B2.\nSource: Salary bands (acme-salary-bands)\n"
     assert command.embedded == ["task: search result | query: What do we earn?"]
-    assert json.loads(command.conn.calls[2][1][0])["sub"] == ask.DEMO_USERS[user]
+    assert command.conn.calls[2][1][0] == ask.DEMO_USERS[user]
     (options,) = command.connections
     assert options["host"] == options["hostaddr"] == "127.0.0.1"
+
+
+def test_answers_go_through_the_same_fixed_google_client_as_the_search(command):
+    ask.main(["--as", "acme-hr", "q"])
+    (client,) = command.clients
+    assert client.options["vertexai"] is False
+    assert client.options["http_options"]["base_url"] == "https://generativelanguage.googleapis.com/"
+    assert len(command.providers) == 1 and command.providers[0].keys() == {"client"}
+    assert command.providers[0]["client"] is client
+    assert command.models == [("gemini-3.5-flash-lite", "provider")]
+
+
+@pytest.mark.parametrize("argv", [
+    pytest.param(["--as", "acme-hr", "What", SECRET], id="question-without-quotes"),
+    pytest.param(["--as", SECRET, "q"], id="question-as-user"),
+    pytest.param(["--as", "acme-hr", f"--{SECRET}"], id="question-as-option"),
+])
+def test_typing_mistakes_do_not_repeat_the_question(command, capsys, argv):
+    assert "Keep the question in quotes" in stopped(capsys, *argv)
+    assert command.embedded == []
 
 
 def test_nothing_found_never_calls_the_model(command, capsys):
