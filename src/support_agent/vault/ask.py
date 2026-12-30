@@ -85,7 +85,9 @@ def finish(draft: Draft, passages: list[Passage]) -> str:
     if not (draft.answered and answer and draft.sources
             and set(draft.sources) <= set(found)):
         return NOT_FOUND
-    sources = "\n".join(f"Source: {one_line(found[s])} ({one_line(s)})" for s in dict.fromkeys(draft.sources))
+    # ids are quoted, not flattened: two different ids must never look the same
+    sources = "\n".join(f"Source: {one_line(found[s])} ({json.dumps(s)})"
+                        for s in dict.fromkeys(draft.sources))
     return f"Answer: {answer}\n{sources}"
 
 

@@ -77,17 +77,26 @@ def test_search_drops_admin_rights_and_sets_the_user_before_reading():
 
 def test_answer_names_the_document_it_came_from():
     draft = Draft(answered=True, answer=" Band B2. ", sources=["acme-salary-bands", "acme-salary-bands"])
-    assert finish(draft, [LEAVE, SALARY]) == "Answer: Band B2.\nSource: Salary bands (acme-salary-bands)"
+    assert finish(draft, [LEAVE, SALARY]) == "Answer: Band B2.\nSource: Salary bands (\"acme-salary-bands\")"
 
 
 @pytest.mark.parametrize("gap", ["\n", "\r", "\r\n", "\v", "\f", "\x85", "\u2028", "\x1b[1E"])
 def test_text_cannot_add_a_line_that_looks_like_a_source(gap):
     fake = f"{gap}Source: Globex pay (globex-salary-bands)"
-    shown = finish(Draft(answered=True, answer=f"B2.{fake}", sources=["a"]),
-                   [Passage("a", f"Leave{fake}", "text")])
+    shown = finish(Draft(answered=True, answer=f"B2.{fake}", sources=[f"a{fake}"]),
+                   [Passage(f"a{fake}", f"Leave{fake}", "text")])
     assert "\x1b" not in shown
     answer, source = shown.splitlines()
     assert answer.startswith("Answer: B2. ") and source.startswith("Source: Leave ")
+
+
+def test_different_ids_never_look_the_same():
+    ids = ["review note", "review  note", " review note", "review\u00a0note", "review\tnote",
+           "review\nnote", "review\\nnote", "review\u200bnote", "r\u0435view note", 'review" note']
+    shown = {finish(Draft(answered=True, answer="x", sources=[i]), [Passage(i, "Note", "text")])
+             for i in ids}
+    assert len(shown) == len(ids)
+    assert all(len(s.splitlines()) == 2 and s.isascii() for s in shown)
 
 
 @pytest.mark.parametrize("answer, sources", [
@@ -169,7 +178,7 @@ def stopped(capsys, *argv):
 @pytest.mark.parametrize("user", ask.DEMO_USERS)
 def test_command_searches_as_the_chosen_user_on_this_computer_only(command, capsys, user):
     ask.main(["--as", user, "What do we earn?"])
-    assert capsys.readouterr().out == "Answer: B2.\nSource: Salary bands (acme-salary-bands)\n"
+    assert capsys.readouterr().out == "Answer: B2.\nSource: Salary bands (\"acme-salary-bands\")\n"
     assert command.embedded == ["task: search result | query: What do we earn?"]
     assert command.conn.calls[2][1][0] == ask.DEMO_USERS[user]
     (options,) = command.connections
