@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Callable, Mapping
+from types import MappingProxyType
 from typing import Any
 
 from pydantic_ai import Agent, RunContext
@@ -36,15 +38,19 @@ def _check_create(args: dict[str, Any]) -> bool:
     email, subject = args["customer_email"], args["subject"]
     if not isinstance(email, str) or len(email) > 254 or not _EMAIL_RE.fullmatch(email):
         return False
-    if not isinstance(subject, str) or not (1 <= len(subject) <= 200) or not subject.strip():
+    if not isinstance(subject, str) or len(subject) > 200 or not any(c.isalnum() for c in subject):
         return False
-    return all(ord(c) >= 0x20 and ord(c) != 0x7F for c in subject)
+    # No control, invisible or text-flipping characters. The two joiners are needed to
+    # write some languages and emoji.
+    return all(unicodedata.category(c) not in {"Cc", "Cf", "Cs", "Zl", "Zp"} or c in "\u200c\u200d"
+               for c in subject)
 
 
-SUPPORT_POLICY: dict[str, Rule] = {
+# Read-only, so nothing can loosen it while the program runs.
+SUPPORT_POLICY: Mapping[str, Rule] = MappingProxyType({
     "lookup_ticket": Rule(max_calls=5, check=_check_lookup),
     "create_ticket": Rule(max_calls=1, check=_check_create),
-}
+})
 
 
 def build_agent(

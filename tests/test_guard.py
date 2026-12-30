@@ -231,6 +231,13 @@ async def test_changing_the_policy_after_building_has_no_effect():
     assert seen == [[]]
 
 
+async def test_the_guard_keeps_its_own_copy_of_the_policy():
+    policy = {}
+    guarded = GuardedToolset(SimpleNamespace(call_tool=ran), policy)
+    policy["create_ticket"] = Rule(max_calls=1, check=always)
+    assert await guarded.call_tool("create_ticket", {}, None, None) == {"error": "blocked: not in policy"}
+
+
 # --- the real policy ------------------------------------------------------------------
 
 def test_support_policy_covers_exactly_the_two_tools():
@@ -252,6 +259,11 @@ async def test_support_policy_lookup(args, allowed):
     assert (await guarded.call_tool("lookup_ticket", args, None, None) == "ran") is allowed
 
 
+def test_support_policy_cannot_be_loosened_while_running():
+    with pytest.raises(TypeError):
+        SUPPORT_POLICY["create_ticket"] = Rule(max_calls=99, check=always)
+
+
 async def ran(*_):
     return "ran"
 
@@ -263,6 +275,15 @@ async def ran(*_):
     ({"subject": "   "}, False),
     ({"subject": "line\nbreak"}, False),
     ({"subject": "\x1b[31mred"}, False),
+    ({"subject": "next\u0085line"}, False),
+    ({"subject": "next\u2028line"}, False),
+    ({"subject": "flipped \u202etxt"}, False),
+    ({"subject": "hidden\u200b space"}, False),
+    ({"subject": "hidden \U000e0041 tag"}, False),
+    ({"subject": "\u200d"}, False),
+    ({"subject": "\u0b89\u0bb3\u0bcd\u0ba8\u0bc1\u0bb4\u0bc8\u0bb5\u0bc1 \u0baa\u0bbf\u0bb4\u0bc8"}, True),
+    ({"subject": "\u0646\u0645\u06cc\u200c\u0634\u0648\u062f"}, True),
+    ({"subject": "Help \U0001f468\u200d\U0001f4bb"}, True),
     ({"subject": None}, False),
     ({"customer_email": "not-an-email"}, False),
     ({"customer_email": "a@b"}, False),
@@ -270,6 +291,7 @@ async def ran(*_):
     ({"customer_email": "a@example.com, b@example.com"}, False),
     ({"customer_email": "a@b@example.com"}, False),
     ({"customer_email": "a" * 250 + "@example.com"}, False),
+    ({"customer_email": "a@" + "b.b" * 90 + ".com"}, False),
     ({"customer_email": None}, False),
     ({"extra": "x"}, False),
 ])
