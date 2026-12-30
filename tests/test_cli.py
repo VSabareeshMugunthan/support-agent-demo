@@ -5,7 +5,7 @@ from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 from support_agent import cli
-from support_agent.agent import build_agent
+from support_agent.agent import SUPPORT_POLICY, build_agent
 from support_agent.graph import build_graph
 from support_agent.store import InMemoryStore, WriteTracker
 
@@ -38,7 +38,7 @@ def scripted_app(steps, store=None):
             return ModelResponse(parts=[ToolCallPart("create_ticket", step)])
         return ModelResponse(parts=[TextPart(step)])
 
-    return build_graph(build_agent(FunctionModel(model)), writes), writes, store
+    return build_graph(build_agent(FunctionModel(model), SUPPORT_POLICY), writes), writes, store
 
 
 NEW_TICKET = {"customer_email": "a@example.com", "subject": "broken"}
