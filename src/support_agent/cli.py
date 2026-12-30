@@ -1,8 +1,9 @@
 """Chat in the terminal: python -m support_agent.cli"""
 import asyncio, os, sys, uuid
+from collections import Counter
 from dotenv import load_dotenv
 from pydantic_ai.exceptions import ModelHTTPError
-from .agent import build_agent
+from .agent import SUPPORT_POLICY, build_agent
 from .graph import build_graph
 from .store import SupabaseStore, WriteTracker
 
@@ -50,6 +51,7 @@ async def get_reply(app, state, writes: WriteTracker):
     exactly-once execution.
     """
     writes.write_attempted = False
+    state = {**state, "used": Counter()}  # one tool budget for the message, however often it is retried
     for delay in (*RETRY_DELAYS, None):
         try:
             return (await app.ainvoke(state))["reply"]
@@ -70,7 +72,11 @@ async def main():
     load_dotenv()
     cfg = load_config()
     writes = WriteTracker(SupabaseStore(cfg["supabase_url"], cfg["supabase_key"]))
-    app = build_graph(build_agent(cfg["model"]), writes)
+    def log_decision(decision):
+        if not decision.allowed:
+            print(f"[guard] {decision.tool} blocked: {decision.reason}")
+
+    app = build_graph(build_agent(cfg["model"], SUPPORT_POLICY, log_decision), writes)
     session = str(uuid.uuid4())
     print(f"session {session} (ctrl+c to quit)")
     while True:

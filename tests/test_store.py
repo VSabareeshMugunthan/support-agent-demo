@@ -4,7 +4,7 @@ import pytest
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 
-from support_agent.agent import build_agent
+from support_agent.agent import SUPPORT_POLICY, build_agent
 from support_agent.store import InMemoryStore, SupabaseStore
 
 
@@ -101,7 +101,7 @@ async def test_lookup_ticket_tool_returns_error_for_missing_id():
             return ModelResponse(parts=[ToolCallPart("lookup_ticket", {"ticket_id": 404})])
         return ModelResponse(parts=[TextPart("Done")])
 
-    agent = build_agent(FunctionModel(request_lookup))
+    agent = build_agent(FunctionModel(request_lookup), SUPPORT_POLICY)
     result = await agent.run("Look up ticket 404", deps=InMemoryStore())
     returns = [
         (part.tool_name, part.content)
