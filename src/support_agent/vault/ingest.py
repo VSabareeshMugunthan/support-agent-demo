@@ -1,52 +1,21 @@
 """Replace every document in the LOCAL database: python -m support_agent.vault.ingest"""
 from __future__ import annotations
 
-import math
-import os
 import sys
 
+from . import gemini
 from .corpus import CorpusError, Document, load_corpus
-
-EMBED_MODEL = "gemini-embedding-2"
-DIMENSIONS = 768  # must match vault_rag.chunks.embedding
+from .gemini import EmbeddingError, check_vectors
 
 # Fixed on purpose: this script deletes before it loads, so it has no setting that could point it
 # at a live project. The password is the public default of every local Supabase, not a secret.
 LOCAL_DB = {"host": "127.0.0.1", "hostaddr": "127.0.0.1", "port": 54322,
             "dbname": "postgres", "user": "postgres", "password": "postgres"}
-# Also fixed: the Google library lets environment variables send the key and documents elsewhere.
-GEMINI_URL = "https://generativelanguage.googleapis.com/"
-
-
-class EmbeddingError(ValueError):
-    """The model's answer cannot be stored. Raised before the database is touched."""
-
-
-def check_vectors(vectors, expected: int) -> list[list[float]]:
-    """Return the vectors, or refuse them all if one is missing or unusable."""
-    if expected < 1:  # replacing the set with nothing would delete every document
-        raise EmbeddingError("there are no documents to load")
-    if len(vectors) != expected:
-        raise EmbeddingError(f"expected {expected} vectors, got {len(vectors)}")
-    for n, vector in enumerate(vectors, 1):
-        if vector is None or len(vector) != DIMENSIONS:
-            raise EmbeddingError(f"vector #{n}: must have {DIMENSIONS} numbers")
-        if not all(math.isfinite(x) for x in vector) or not any(vector):
-            raise EmbeddingError(f"vector #{n}: must be finite and not all zero")
-    return vectors
 
 
 def embed_documents(client, docs: tuple[Document, ...]) -> list[list[float]]:
     """One vector per document. They are short, so each one is a single chunk."""
-    from google.genai import types
-
-    # Each text needs its own Content: this model merges plain strings into a single vector.
-    contents = [types.Content(parts=[types.Part(text=f"title: {d.title} | text: {d.text}")])
-                for d in docs]
-    result = client.models.embed_content(
-        model=EMBED_MODEL, contents=contents,
-        config=types.EmbedContentConfig(output_dimensionality=DIMENSIONS))
-    return check_vectors([e.values for e in result.embeddings or []], len(docs))
+    return gemini.embed(client, [f"title: {d.title} | text: {d.text}" for d in docs])
 
 
 def replace_documents(conn, docs: tuple[Document, ...], vectors: list[list[float]]) -> None:
@@ -67,29 +36,20 @@ def replace_documents(conn, docs: tuple[Document, ...], vectors: list[list[float
 
 
 def main() -> None:
-    from dotenv import load_dotenv
-
-    load_dotenv()
-    key = (os.environ.get("GOOGLE_API_KEY") or os.environ.get("GEMINI_API_KEY") or "").strip()
+    key = gemini.api_key()
     if not key:
         sys.exit("GOOGLE_API_KEY is missing or empty: set it in .env")
 
     import psycopg
-    from google import genai
 
     # Below, print only the error's name: its text could hold request details or document text.
     try:
         docs = load_corpus()
-        client = genai.Client(api_key=key, vertexai=False,
-                              http_options={"base_url": GEMINI_URL, "timeout": 60_000})
-        vectors = embed_documents(client, docs)
+        vectors = embed_documents(gemini.make_client(key), docs)
     except (CorpusError, EmbeddingError) as e:  # our own messages, which never quote a document
         sys.exit(f"{e}\nNothing was changed.")
     except Exception as e:  # noqa: BLE001
-        code = getattr(e, "code", None)
-        if code not in range(100, 600):  # the reply sets this, so it could hold any text
-            code = ""
-        sys.exit(f"Gemini request failed: {type(e).__name__} {code}\nNothing was changed.")
+        sys.exit(f"{gemini.failure(e)}\nNothing was changed.")
     try:
         conn = psycopg.connect(**LOCAL_DB, connect_timeout=10)
     except psycopg.Error:
