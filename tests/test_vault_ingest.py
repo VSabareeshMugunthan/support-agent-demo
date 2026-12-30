@@ -9,8 +9,8 @@ from google.genai.errors import APIError
 
 from support_agent.vault import ingest
 from support_agent.vault.corpus import load_corpus
-from support_agent.vault.ingest import (
-    DIMENSIONS, EmbeddingError, check_vectors, embed_documents, replace_documents)
+from support_agent.vault.gemini import DIMENSIONS, EmbeddingError, check_vectors
+from support_agent.vault.ingest import embed_documents, replace_documents
 
 DOCS = load_corpus()
 GOOD = [0.5] * DIMENSIONS
@@ -97,7 +97,7 @@ def test_admin_rights_are_dropped_before_the_old_set_is_deleted():
 
 def test_an_empty_set_is_refused_instead_of_deleting_everything():
     conn = FakeConnection()
-    with pytest.raises(EmbeddingError, match="no documents"):
+    with pytest.raises(EmbeddingError, match="nothing to turn"):
         replace_documents(conn, (), [])
     assert conn.calls == []
 
@@ -198,13 +198,13 @@ def test_google_failure_hides_details_and_never_opens_the_database(command, monk
 
 
 @pytest.mark.parametrize("code, shown", [
-    (429, "429"), (SECRET, ""), ([SECRET], ""), ({"text": SECRET}, ""), (123456789, ""), (None, "")])
+    (429, " 429"), (429.0, ""), (SECRET, ""), ([SECRET], ""), ({"text": SECRET}, ""), (123456789, ""), (None, "")])
 def test_google_error_code_is_shown_only_if_it_is_an_http_status(
         command, monkeypatch, capsys, code, shown):
     def fail(**_):
         raise APIError(0, {"error": {"code": code, "message": SECRET, "status": SECRET}})
     monkeypatch.setattr(command.models, "embed_content", fail)
-    assert failure(capsys) == f"Gemini request failed: APIError {shown}\nNothing was changed."
+    assert failure(capsys) == f"Gemini request failed: APIError{shown}\nNothing was changed."
 
 
 def test_unusable_vectors_never_open_the_database(command, capsys):
