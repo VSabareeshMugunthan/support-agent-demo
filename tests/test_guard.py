@@ -4,15 +4,16 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic_ai import Agent
-from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.exceptions import ModelHTTPError, UnexpectedModelBehavior
 from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart, ToolReturnPart
 from pydantic_ai.models.function import FunctionModel
 from pydantic_ai.toolsets import FunctionToolset
 
 from support_agent import cli
 from support_agent.agent import SUPPORT_POLICY, build_agent
+from support_agent.graph import build_graph
 from support_agent.guard import Decision, GuardedToolset, Rule
-from support_agent.store import InMemoryStore
+from support_agent.store import InMemoryStore, WriteTracker
 
 SECRET = "private-argument-text"
 TICKET = {"customer_email": "a@example.com", "subject": "Login is broken"}
@@ -75,8 +76,9 @@ async def test_hidden_tool_does_not_run_even_if_the_model_calls_it():
 async def test_call_is_checked_again_even_if_the_tool_was_not_hidden():
     log = []
     guarded = GuardedToolset(FunctionToolset(), {}, log.append)
-    assert await guarded.call_tool("secret_tool", {}, None, None) == {"error": "blocked: not in policy"}
-    assert log == [Decision("secret_tool", False, "not in policy")]
+    # the name came from the model and could hold any text, so it is not repeated
+    assert await guarded.call_tool(SECRET, {}, None, None) == {"error": "blocked: not in policy"}
+    assert log == [Decision("unlisted tool", False, "not in policy")]
 
 
 def test_policy_must_be_given():
@@ -118,6 +120,46 @@ async def test_the_check_gets_the_real_arguments_but_cannot_change_them():
     assert store.tickets[1]["subject"] == TICKET["subject"]
 
 
+@pytest.mark.parametrize("args", [
+    {**TICKET, "subject": 7}, {**TICKET, "extra": SECRET}, {"subject": SECRET}, "not json", '["a"]'])
+async def test_wrong_types_are_blocked_even_if_the_check_agrees(args):
+    store, results, _ = await run({"create_ticket": Rule(max_calls=1, check=always)}, [("create_ticket", args)])
+    assert store.tickets == {}
+    assert results == [{"error": "blocked: bad arguments"}]
+
+
+@pytest.mark.parametrize("ticket_id", ["1", True, 1.0])
+async def test_values_are_not_converted_to_fit_even_if_the_check_agrees(ticket_id):
+    _, results, _ = await run(
+        {"lookup_ticket": Rule(max_calls=1, check=always)}, [("lookup_ticket", {"ticket_id": ticket_id})])
+    assert results == [{"error": "blocked: bad arguments"}]
+
+
+@pytest.mark.parametrize("args", ["not json", "[1]", "null", '"text"'])
+async def test_arguments_that_are_not_an_object_never_reach_the_check_or_the_tool(args):
+    ran, checked = [], []
+
+    def ping():
+        ran.append(1)
+
+    def check(args):
+        checked.append(args)
+        return True
+    guarded = GuardedToolset(FunctionToolset([ping]), {"ping": Rule(max_calls=1, check=check)})
+    result = await Agent(scripted([("ping", args)]), toolsets=[guarded]).run("hi")
+    assert returned(result) == [{"error": "blocked: bad arguments"}]
+    assert ran == [] and checked == []
+
+
+@pytest.mark.parametrize("args", [
+    {"customer_email": SECRET, "subject": [SECRET]}, {SECRET: SECRET}, "{" + SECRET])
+async def test_blocked_arguments_are_never_repeated(args):
+    result = await build_agent(scripted([("create_ticket", args)]), SUPPORT_POLICY).run(
+        "hi", deps=InMemoryStore())
+    replies = [p for m in result.new_messages() if m.kind == "request" for p in m.parts]
+    assert SECRET not in repr(replies)
+
+
 # --- call limits ----------------------------------------------------------------------
 
 async def test_limit_holds_when_the_model_makes_all_calls_at_once():
@@ -145,6 +187,30 @@ async def test_each_run_starts_with_a_fresh_limit():
     assert len(store.tickets) == 2
 
 
+async def test_a_retried_message_keeps_its_limit_and_the_next_message_gets_a_new_one(monkeypatch):
+    lookups, fail = [], [True, True, False, False]
+
+    class CountingStore(InMemoryStore):
+        def get_ticket(self, ticket_id):
+            lookups.append(ticket_id)
+
+    def reply(messages, info):
+        if len(messages) == 1:  # first ask for 3 lookups, then fail or finish
+            return ModelResponse(parts=[ToolCallPart("lookup_ticket", {"ticket_id": 1}) for _ in range(3)])
+        if fail.pop(0):
+            raise ModelHTTPError(503, "fake-model")
+        return ModelResponse(parts=[TextPart("done")])
+
+    monkeypatch.setattr(cli, "RETRY_DELAYS", (0, 0))
+    writes = WriteTracker(CountingStore())
+    app = build_graph(build_agent(FunctionModel(reply), SUPPORT_POLICY), writes)
+    state = {"session_id": "s", "user_input": "hi"}
+    assert await cli.get_reply(app, state, writes) == "done"
+    assert len(lookups) == 5  # 3 attempts asked for 9
+    assert await cli.get_reply(app, state, writes) == "done"
+    assert len(lookups) == 5 + 3
+
+
 async def test_each_tool_has_its_own_limit():
     policy = {name: Rule(max_calls=1, check=always) for name in ("create_ticket", "lookup_ticket")}
     _, _, log = await run(policy, [("create_ticket", TICKET)], [("lookup_ticket", {"ticket_id": 1})])
@@ -165,9 +231,10 @@ async def test_a_call_that_fails_still_counts():
         calls.append(1)
         raise RuntimeError("may have worked anyway")
     guarded = GuardedToolset(SimpleNamespace(call_tool=flaky), {"flaky": Rule(max_calls=1, check=always)})
+    tool = SimpleNamespace(args_validator=SimpleNamespace(strict=dict))
     with pytest.raises(RuntimeError):
-        await guarded.call_tool("flaky", {}, None, None)
-    assert await guarded.call_tool("flaky", {}, None, None) == {"error": "blocked: call limit reached"}
+        await guarded.call_tool("flaky", {}, None, tool)
+    assert await guarded.call_tool("flaky", {}, None, tool) == {"error": "blocked: call limit reached"}
     assert calls == [1]
 
 
@@ -245,18 +312,38 @@ def test_support_policy_covers_exactly_the_two_tools():
         "lookup_ticket": 5, "create_ticket": 1}
 
 
+async def allowed_by_support_policy(tool, args):
+    """Send the call through the whole agent, so the library handles the arguments first."""
+    _, results, log = await run(SUPPORT_POLICY, [(tool, args)])
+    (decision,), (result,) = log, results
+    assert decision.allowed or result == {"error": f"blocked: {decision.reason}"}
+    return decision.allowed
+
+
 @pytest.mark.parametrize("args, allowed", [
     ({"ticket_id": 1}, True),
+    ('{"ticket_id": 1}', True),
     ({"ticket_id": 0}, False),
     ({"ticket_id": -1}, False),
     ({"ticket_id": True}, False),
     ({"ticket_id": "1"}, False),
+    ({"ticket_id": 1.0}, False),
+    ('{"ticket_id": "1"}', False),
+    ('{"ticket_id": 1', False),
+    ("[1]", False),
     ({}, False),
     ({"ticket_id": 1, "extra": 1}, False),
 ])
 async def test_support_policy_lookup(args, allowed):
-    guarded = GuardedToolset(SimpleNamespace(call_tool=ran), SUPPORT_POLICY)
-    assert (await guarded.call_tool("lookup_ticket", args, None, None) == "ran") is allowed
+    assert await allowed_by_support_policy("lookup_ticket", args) is allowed
+
+
+@pytest.mark.parametrize("tool, args", [("create_ticket", TICKET), ("lookup_ticket", {"ticket_id": 1})])
+def test_support_policy_refuses_unknown_and_missing_fields_by_itself(tool, args):
+    check = SUPPORT_POLICY[tool].check
+    assert check(args) is True
+    assert check({**args, "extra": 1}) is False
+    assert check({}) is False
 
 
 def test_support_policy_cannot_be_loosened_while_running():
@@ -281,6 +368,13 @@ async def ran(*_):
     ({"subject": "hidden\u200b space"}, False),
     ({"subject": "hidden \U000e0041 tag"}, False),
     ({"subject": "\u200d"}, False),
+    ({"subject": "\u3164"}, False),
+    ({"subject": "\u115f\u1160"}, False),
+    ({"subject": "\uffa0"}, False),
+    ({"subject": "blank \u2800"}, False),
+    ({"subject": "hidden\ufe01 mark"}, False),
+    ({"subject": "hidden\U000e0101 mark"}, False),
+    ({"subject": "Heart \u2764\ufe0f"}, True),
     ({"subject": "\u0b89\u0bb3\u0bcd\u0ba8\u0bc1\u0bb4\u0bc8\u0bb5\u0bc1 \u0baa\u0bbf\u0bb4\u0bc8"}, True),
     ({"subject": "\u0646\u0645\u06cc\u200c\u0634\u0648\u062f"}, True),
     ({"subject": "Help \U0001f468\u200d\U0001f4bb"}, True),
@@ -296,9 +390,7 @@ async def ran(*_):
     ({"extra": "x"}, False),
 ])
 async def test_support_policy_create(change, allowed):
-    guarded = GuardedToolset(SimpleNamespace(call_tool=ran), SUPPORT_POLICY)
-    result = await guarded.call_tool("create_ticket", {**TICKET, **change}, None, None)
-    assert (result == "ran") is allowed
+    assert await allowed_by_support_policy("create_ticket", {**TICKET, **change}) is allowed
 
 
 async def test_command_line_uses_the_real_policy_and_shows_only_blocked_calls(monkeypatch, capsys):

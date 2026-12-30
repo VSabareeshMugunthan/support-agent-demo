@@ -1,5 +1,6 @@
 """Chat in the terminal: python -m support_agent.cli"""
 import asyncio, os, sys, uuid
+from collections import Counter
 from dotenv import load_dotenv
 from pydantic_ai.exceptions import ModelHTTPError
 from .agent import SUPPORT_POLICY, build_agent
@@ -50,6 +51,7 @@ async def get_reply(app, state, writes: WriteTracker):
     exactly-once execution.
     """
     writes.write_attempted = False
+    state = {**state, "used": Counter()}  # one tool budget for the message, however often it is retried
     for delay in (*RETRY_DELAYS, None):
         try:
             return (await app.ainvoke(state))["reply"]

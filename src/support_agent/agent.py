@@ -19,6 +19,13 @@ SYSTEM = (
     "Never invent ticket ids or statuses. If info is missing, ask for it."
 )
 
+# Characters Unicode marks as normally invisible, plus the blank braille pattern. Python counts
+# some of them as letters. The two joiners and the emoji style marks are left out, because
+# some languages and emoji need them.
+_INVISIBLE_RE = re.compile(
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2065\u2800\u3164\ufe00-\ufe0d\uffa0"
+    "\ufff0-\ufff8\U000e0000-\U000e0fff]")
+
 _EMAIL_RE = re.compile(
     r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@(?:[A-Za-z0-9-]{1,63}\.)+[A-Za-z]{2,63}",
     re.ASCII,
@@ -40,8 +47,9 @@ def _check_create(args: dict[str, Any]) -> bool:
         return False
     if not isinstance(subject, str) or len(subject) > 200 or not any(c.isalnum() for c in subject):
         return False
-    # No control, invisible or text-flipping characters. The two joiners are needed to
-    # write some languages and emoji.
+    if _INVISIBLE_RE.search(subject):
+        return False
+    # No control, formatting or text-flipping characters either.
     return all(unicodedata.category(c) not in {"Cc", "Cf", "Cs", "Zl", "Zp"} or c in "\u200c\u200d"
                for c in subject)
 

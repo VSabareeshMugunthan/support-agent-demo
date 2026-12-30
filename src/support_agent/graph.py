@@ -1,7 +1,9 @@
 """LangGraph flow: load_memory -> run_agent -> save_memory."""
 from __future__ import annotations
+from collections import Counter
 from typing import TypedDict
 from langgraph.graph import StateGraph, START, END
+from .guard import USED
 from .store import Store
 
 
@@ -9,6 +11,7 @@ class State(TypedDict, total=False):
     session_id: str
     user_input: str
     history: list[dict]
+    used: Counter  # tool calls so far for this message, kept when the message is retried
     reply: str
 
 
@@ -19,7 +22,7 @@ def build_graph(agent, store: Store):
     async def run_agent(s: State) -> State:
         past = "\n".join(f"{m['role']}: {m['content']}" for m in s.get("history", []))
         prompt = f"Conversation so far:\n{past}\n\nuser: {s['user_input']}" if past else s["user_input"]
-        result = await agent.run(prompt, deps=store)
+        result = await agent.run(prompt, deps=store, metadata={USED: s.get("used")})
         return {"reply": result.output}
 
     def save_memory(s: State) -> State:
